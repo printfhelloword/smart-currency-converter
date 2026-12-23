@@ -273,9 +273,9 @@ h1 {
 
 .picker-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  max-height: 170px;
+  max-height: 180px;
   overflow-y: auto;
 }
 
@@ -283,7 +283,8 @@ h1 {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 7px;
+  min-width: 0;
+  padding: 5px 8px;
   border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--card);
@@ -292,7 +293,12 @@ h1 {
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
+}
+
+.pick-btn .muted {
+  overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .pick-btn:hover {
@@ -310,12 +316,38 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 0 2px;
+}
+
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lang-select {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-size: 11px;
+  background: var(--card);
+  color: var(--muted);
+  outline: none;
+  cursor: pointer;
+}
+
+.lang-select:focus {
+  border-color: var(--primary);
+  color: var(--text);
 }
 
 .status {
   font-size: 11px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .btn-link {

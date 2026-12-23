@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "智能货币转换器 (Smart Currency Converter)"
+  },
+  "extDesc": {
+    "message": "悬停即可一对多实时换算网页价格，智能区分 ¥/$ /kr 歧义符号，内置侧边栏多币种计算器。"
+  }
+}

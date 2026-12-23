@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Smart Currency Converter"
+  },
+  "extDesc": {
+    "message": "Hover over prices for instant 1-to-N multi-currency conversion with smart symbol detection and a side panel calculator."
+  }
+}

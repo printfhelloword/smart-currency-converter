@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>智能货币转换器</title>
+  <title>Smart Currency Converter</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -12,13 +12,13 @@
       <img src="icons/icon.svg" alt="" class="logo" />
       <div>
         <div class="title-row">
-          <h1>智能货币转换器</h1>
+          <h1 data-i18n="appName">Smart Currency Converter</h1>
           <span id="versionBadge" class="version-badge">v-</span>
         </div>
-        <p id="hostLabel" class="sub">当前网站</p>
+        <p id="hostLabel" class="sub" data-i18n="currentSite">Current site</p>
       </div>
     </div>
-    <label class="switch" title="开启或关闭网页悬停识别">
+    <label id="enabledSwitchLabel" class="switch">
       <input type="checkbox" id="enabledToggle" />
       <span class="slider"></span>
     </label>
@@ -26,56 +26,40 @@
 
   <section class="card">
     <div class="card-head">
-      <span class="card-title">悬停转换目标（可多选）</span>
-      <span id="targetCount" class="muted">已选 3 种</span>
+      <span class="card-title" data-i18n="targetTitle">Hover Targets</span>
+      <span id="targetCount" class="muted"></span>
     </div>
     <div id="selectedChips" class="selected-chips"></div>
-    <input id="currencySearch" class="search-input" type="text" placeholder="搜索货币，如 USD / 欧元 / 日元..." />
+    <input id="currencySearch" class="search-input" type="text" data-i18n-placeholder="searchPlaceholder" />
     <div id="currencyGrid" class="currency-grid"></div>
   </section>
 
   <section class="card">
     <div class="card-head">
-      <span class="card-title">当前网站规则</span>
-      <span id="detectBadge" class="detect-pill">自动识别</span>
+      <span class="card-title" data-i18n="siteRuleTitle">Current Site Rule</span>
+      <span id="detectBadge" class="detect-pill">-</span>
     </div>
     <div class="site-row">
-      <select id="siteCurrencySelect" class="site-select" title="当某网站符号识别不准时，可为该站指定币种"></select>
-      <button id="ignoreSiteBtn" type="button" class="btn-ignore">忽略本站</button>
+      <select id="siteCurrencySelect" class="site-select"></select>
+      <button id="ignoreSiteBtn" type="button" class="btn-ignore" data-i18n="ignoreSite">Ignore site</button>
     </div>
 
     <button id="toggleSymbolPrefs" type="button" class="accordion-btn">
-      <span>自定义歧义符号默认归属（¥ / $ / kr）</span>
+      <span data-i18n="symbolPrefsBtn">Default ambiguous symbols (¥ / $ / kr)</span>
       <span id="symbolChevron">▾</span>
     </button>
     <div id="symbolPrefsBody" class="symbol-prefs hidden">
       <div class="row-inline">
-        <span class="muted">¥ / ￥ 默认为</span>
-        <select id="defaultYen" class="mini-select">
-          <option value="CNY">CNY 人民币</option>
-          <option value="JPY">JPY 日元</option>
-        </select>
+        <span class="muted" data-i18n="yenDefaultLabel">¥ / ￥ default</span>
+        <select id="defaultYen" class="mini-select"></select>
       </div>
       <div class="row-inline">
-        <span class="muted">$ 默认为</span>
-        <select id="defaultDollar" class="mini-select">
-          <option value="USD">USD 美元</option>
-          <option value="HKD">HKD 港币</option>
-          <option value="TWD">TWD 新台币</option>
-          <option value="CAD">CAD 加拿大元</option>
-          <option value="AUD">AUD 澳元</option>
-          <option value="SGD">SGD 新加坡元</option>
-          <option value="NZD">NZD 新西兰元</option>
-          <option value="MXN">MXN 墨西哥比索</option>
-        </select>
+        <span class="muted" data-i18n="dollarDefaultLabel">$ default</span>
+        <select id="defaultDollar" class="mini-select"></select>
       </div>
       <div class="row-inline">
-        <span class="muted">kr 默认为</span>
-        <select id="defaultKrone" class="mini-select">
-          <option value="SEK">SEK 瑞典克朗</option>
-          <option value="NOK">NOK 挪威克朗</option>
-          <option value="DKK">DKK 丹麦克朗</option>
-        </select>
+        <span class="muted" data-i18n="kroneDefaultLabel">kr default</span>
+        <select id="defaultKrone" class="mini-select"></select>
       </div>
     </div>
   </section>
@@ -83,26 +67,30 @@
   <section class="card">
     <div class="calc-actions">
       <button id="toggleInlineCalc" type="button" class="btn-secondary">
-        <span id="toggleCalcText">展开快速计算</span>
+        <span id="toggleCalcText">Quick Calc</span>
       </button>
-      <button id="openSidePanelBtn" type="button" class="btn-primary">侧边栏计算器 →</button>
+      <button id="openSidePanelBtn" type="button" class="btn-primary" data-i18n="openSidePanel">Side Panel →</button>
     </div>
 
     <div id="inlineCalcBody" class="inline-calc hidden">
       <div class="calc-input-row">
         <select id="calcFrom" class="mini-select"></select>
-        <input id="calcExpr" type="text" value="1000" placeholder="输入金额或算式，如 780*12" />
+        <input id="calcExpr" type="text" value="1000" data-i18n-placeholder="exprPlaceholder" />
       </div>
       <div id="calcList" class="calc-list"></div>
     </div>
   </section>
 
   <footer class="footer">
-    <span id="rateStatus" class="status">汇率加载中...</span>
-    <button id="refreshBtn" type="button" class="btn-link">刷新汇率</button>
+    <span id="rateStatus" class="status"></span>
+    <div class="footer-right">
+      <select id="langSelect" class="lang-select" aria-label="Language"></select>
+      <button id="refreshBtn" type="button" class="btn-link" data-i18n="refreshRates">Refresh</button>
+    </div>
   </footer>
 
   <script src="currencies.js"></script>
+  <script src="i18n.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

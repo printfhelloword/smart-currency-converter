@@ -1,7 +1,9 @@
 const { CURRENCIES, CURRENCY_MAP, DEFAULT_TARGETS, formatMoney } = globalThis.SCC_DATA;
+const { SUPPORTED_LANGS, resolveLang, t, currencyName } = globalThis.SCC_I18N;
 
 const versionBadge = document.getElementById("versionBadge");
 const hostLabel = document.getElementById("hostLabel");
+const enabledSwitchLabel = document.getElementById("enabledSwitchLabel");
 const enabledToggle = document.getElementById("enabledToggle");
 const targetCount = document.getElementById("targetCount");
 const selectedChips = document.getElementById("selectedChips");
@@ -24,13 +26,30 @@ const calcFrom = document.getElementById("calcFrom");
 const calcExpr = document.getElementById("calcExpr");
 const calcList = document.getElementById("calcList");
 const rateStatus = document.getElementById("rateStatus");
+const langSelect = document.getElementById("langSelect");
 const refreshBtn = document.getElementById("refreshBtn");
+
+const YEN_CODES = ["CNY", "JPY"];
+const DOLLAR_CODES = ["USD", "HKD", "TWD", "CAD", "AUD", "SGD", "NZD", "MXN"];
+const KRONE_CODES = ["SEK", "NOK", "DKK"];
 
 let state = null;
 let activeTab = null;
 let activeHostname = "";
+let lastPageInfo = null;
 
-// Safe arithmetic expression parser (+ - * / parentheses), MV3 CSP safe
+function getLangPref() {
+  return state?.settings?.language || "auto";
+}
+
+function tr(key, vars) {
+  return t(key, getLangPref(), vars);
+}
+
+function cName(code) {
+  return currencyName(code, getLangPref());
+}
+
 function evalSafeExpression(input) {
   const cleaned = String(input || "").replace(/,/g, "").replace(/\s+/g, "");
   if (!cleaned || !/^[0-9+\-*/().]+$/.test(cleaned)) return NaN;
@@ -76,11 +95,11 @@ function evalSafeExpression(input) {
 }
 
 function formatTime(ts, source) {
-  if (!ts || source === "fallback") return "离线兜底汇率";
+  if (!ts || source === "fallback") return tr("ratesFallback");
   const d = new Date(ts);
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  return `实时汇率 · ${hh}:${mm} 更新`;
+  return tr("ratesUpdated", { time: `${hh}:${mm}` });
 }
 
 function getTargets() {
@@ -94,9 +113,61 @@ async function saveSettings(patch) {
   await chrome.storage.local.set({ settings: next });
 }
 
+function populateDynamicSelects() {
+  const savedSite = siteCurrencySelect.value || (activeHostname ? state?.settings?.siteRules?.[activeHostname]?.mode || "auto" : "auto");
+  siteCurrencySelect.innerHTML =
+    `<option value="auto">${tr("autoDetectOption")}</option>` +
+    CURRENCIES.map(
+      (c) => `<option value="${c.code}">${tr("forceSiteOption", { flag: c.flag, code: c.code, name: cName(c.code) })}</option>`
+    ).join("");
+  if (savedSite !== "ignore") siteCurrencySelect.value = savedSite || "auto";
+
+  const sym = state?.settings?.symbolDefaults || {};
+  defaultYen.innerHTML = YEN_CODES.map((c) => `<option value="${c}">${c} ${cName(c)}</option>`).join("");
+  defaultYen.value = sym.yen || "CNY";
+
+  defaultDollar.innerHTML = DOLLAR_CODES.map((c) => `<option value="${c}">${c} ${cName(c)}</option>`).join("");
+  defaultDollar.value = sym.dollar || "USD";
+
+  defaultKrone.innerHTML = KRONE_CODES.map((c) => `<option value="${c}">${c} ${cName(c)}</option>`).join("");
+  defaultKrone.value = sym.krone || "SEK";
+
+  const prevCalcFrom = calcFrom.value || "JPY";
+  calcFrom.innerHTML = CURRENCIES.map((c) => `<option value="${c.code}">${c.flag} ${c.code}</option>`).join("");
+  calcFrom.value = prevCalcFrom;
+}
+
+function applyI18n() {
+  document.documentElement.lang = resolveLang(getLangPref());
+  document.title = tr("appName");
+  enabledSwitchLabel.title = tr("toggleTitle");
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = tr(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = tr(el.dataset.i18nPlaceholder);
+  });
+
+  if (!activeHostname) {
+    hostLabel.textContent = tr("notWebPage");
+  }
+  const isCalcHidden = inlineCalcBody.classList.contains("hidden");
+  toggleCalcText.textContent = isCalcHidden ? tr("expandCalc") : tr("collapseCalc");
+
+  populateDynamicSelects();
+  renderTargets();
+  renderInlineCalc();
+  if (activeHostname) {
+    renderSiteControls(state?.settings?.siteRules?.[activeHostname]?.mode || "auto");
+    renderDetectBadge(lastPageInfo);
+  }
+  rateStatus.textContent = formatTime(state?.ratesCache?.updatedAt, state?.ratesCache?.source);
+}
+
 function renderTargets() {
   const targets = getTargets();
-  targetCount.textContent = `已选 ${targets.length} 种`;
+  targetCount.textContent = tr("selectedCount", { count: targets.length });
 
   selectedChips.innerHTML = targets
     .map((code) => {
@@ -104,7 +175,7 @@ function renderTargets() {
       return `
         <span class="chip-selected">
           ${m?.flag || ""} ${code}
-          <button type="button" data-remove="${code}" title="移除">×</button>
+          <button type="button" data-remove="${code}" title="${tr("remove")}">×</button>
         </span>
       `;
     })
@@ -114,7 +185,7 @@ function renderTargets() {
     btn.addEventListener("click", async () => {
       const code = btn.dataset.remove;
       const cur = getTargets();
-      if (cur.length <= 1) return; // keep at least 1 target
+      if (cur.length <= 1) return;
       await saveSettings({ targetCurrencies: cur.filter((c) => c !== code) });
       renderTargets();
       renderInlineCalc();
@@ -122,18 +193,24 @@ function renderTargets() {
   });
 
   const q = currencySearch.value.trim().toLowerCase();
-  const filtered = CURRENCIES.filter(
-    (c) => !q || c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)
-  );
+  const filtered = CURRENCIES.filter((c) => {
+    if (!q) return true;
+    return (
+      c.code.toLowerCase().includes(q) ||
+      c.name.toLowerCase().includes(q) ||
+      cName(c.code).toLowerCase().includes(q)
+    );
+  });
 
   currencyGrid.innerHTML = filtered
     .map((c) => {
       const active = targets.includes(c.code) ? "active" : "";
+      const localized = cName(c.code);
       return `
-        <button type="button" class="cur-option ${active}" data-code="${c.code}" title="${c.code} ${c.name}">
+        <button type="button" class="cur-option ${active}" data-code="${c.code}" title="${c.code} ${localized}">
           <span>${c.flag}</span>
           <span>${c.code}</span>
-          <span class="muted">${c.name}</span>
+          <span class="muted">${localized}</span>
         </button>
       `;
     })
@@ -160,10 +237,31 @@ function renderTargets() {
 function renderSiteControls(mode) {
   const isIgnored = mode === "ignore";
   ignoreSiteBtn.classList.toggle("active", isIgnored);
-  ignoreSiteBtn.textContent = isIgnored ? "已忽略" : "忽略本站";
+  ignoreSiteBtn.textContent = isIgnored ? tr("ignoredSite") : tr("ignoreSite");
   siteCurrencySelect.disabled = !activeHostname || isIgnored;
   if (!isIgnored) {
     siteCurrencySelect.value = mode || "auto";
+  }
+}
+
+function renderDetectBadge(info) {
+  if (!activeHostname) {
+    detectBadge.textContent = "-";
+    return;
+  }
+  if (!info) {
+    detectBadge.textContent = tr("refreshPageHint");
+    return;
+  }
+  if (info.siteMode === "ignore") {
+    detectBadge.textContent = tr("ignoredBadge");
+  } else if (info.detected?.forced) {
+    detectBadge.textContent = tr("forcedBadge", { code: info.detected.forced });
+  } else {
+    detectBadge.textContent = tr("autoBadge", {
+      yen: info.detected?.yen || "CNY",
+      dollar: info.detected?.dollar || "USD"
+    });
   }
 }
 
@@ -176,7 +274,7 @@ function renderInlineCalc() {
   const displayList = targets.length ? targets : getTargets();
 
   if (!Number.isFinite(val)) {
-    calcList.innerHTML = `<div class="muted">请输入有效数字或算式（如 780*12）</div>`;
+    calcList.innerHTML = `<div class="muted">${tr("invalidExpr")}</div>`;
     return;
   }
 
@@ -189,8 +287,8 @@ function renderInlineCalc() {
       const m = CURRENCY_MAP[to];
       const text = formatMoney(converted, to);
       return `
-        <div class="calc-row-item" data-copy="${text}" title="点击复制">
-          <span>${m?.flag || ""} ${to} <span class="muted">${m?.name || ""}</span></span>
+        <div class="calc-row-item" data-copy="${text}" title="${tr("clickToCopy")}">
+          <span>${m?.flag || ""} ${to} <span class="muted">${cName(to)}</span></span>
           <span class="calc-row-val">${text}</span>
         </div>
       `;
@@ -203,7 +301,7 @@ function renderInlineCalc() {
         await navigator.clipboard.writeText(row.dataset.copy);
         const valEl = row.querySelector(".calc-row-val");
         const orig = valEl.textContent;
-        valEl.textContent = "已复制";
+        valEl.textContent = tr("copied");
         setTimeout(() => (valEl.textContent = orig), 900);
       } catch {}
     });
@@ -213,54 +311,31 @@ function renderInlineCalc() {
 function refreshPageInfo() {
   if (!activeTab?.id) return;
   chrome.tabs.sendMessage(activeTab.id, { type: "GET_PAGE_INFO" }, (info) => {
-    if (chrome.runtime.lastError || !info) {
-      detectBadge.textContent = "刷新页后生效";
-      return;
-    }
-    if (info.siteMode === "ignore") {
-      detectBadge.textContent = "已忽略本站";
-    } else if (info.detected?.forced) {
-      detectBadge.textContent = `已固定为 ${info.detected.forced}`;
-    } else {
-      detectBadge.textContent = `自动 (¥=${info.detected?.yen || "CNY"} · $=${info.detected?.dollar || "USD"})`;
-    }
+    lastPageInfo = chrome.runtime.lastError ? null : info;
+    renderDetectBadge(lastPageInfo);
   });
 }
 
 async function init() {
   versionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
-  calcFrom.innerHTML = CURRENCIES.map((c) => `<option value="${c.code}">${c.flag} ${c.code}</option>`).join("");
-  calcFrom.value = "JPY";
-
-  siteCurrencySelect.innerHTML =
-    `<option value="auto">自动识别歧义符号（推荐）</option>` +
-    CURRENCIES.map((c) => `<option value="${c.code}">固定本站为 ${c.flag} ${c.code} ${c.name}</option>`).join("");
+  langSelect.innerHTML = SUPPORTED_LANGS.map((l) => `<option value="${l.code}">${l.label}</option>`).join("");
 
   state = await chrome.runtime.sendMessage({ type: "GET_STATE" });
   enabledToggle.checked = state.settings.enabled !== false;
-  const sym = state.settings.symbolDefaults || {};
-  defaultYen.value = sym.yen || "CNY";
-  defaultDollar.value = sym.dollar || "USD";
-  defaultKrone.value = sym.krone || "SEK";
-  rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
-
-  renderTargets();
-  renderInlineCalc();
+  langSelect.value = state.settings.language || "auto";
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   activeTab = tab;
   if (tab?.url && /^https?:/i.test(tab.url)) {
     activeHostname = new URL(tab.url).hostname.toLowerCase();
     hostLabel.textContent = activeHostname;
-    const saved = state.settings.siteRules?.[activeHostname]?.mode || "auto";
-    renderSiteControls(saved);
-    refreshPageInfo();
   } else {
-    hostLabel.textContent = "非普通网页";
-    detectBadge.textContent = "-";
     siteCurrencySelect.disabled = true;
     ignoreSiteBtn.disabled = true;
   }
+
+  applyI18n();
+  if (activeHostname) refreshPageInfo();
 }
 
 async function updateSymbolDefault(key, val) {
@@ -277,6 +352,11 @@ defaultYen.addEventListener("change", () => updateSymbolDefault("yen", defaultYe
 defaultDollar.addEventListener("change", () => updateSymbolDefault("dollar", defaultDollar.value));
 defaultKrone.addEventListener("change", () => updateSymbolDefault("krone", defaultKrone.value));
 currencySearch.addEventListener("input", renderTargets);
+
+langSelect.addEventListener("change", async () => {
+  await saveSettings({ language: langSelect.value });
+  applyI18n();
+});
 
 toggleSymbolPrefs.addEventListener("click", () => {
   const isHidden = symbolPrefsBody.classList.toggle("hidden");
@@ -308,7 +388,7 @@ ignoreSiteBtn.addEventListener("click", async () => {
 
 toggleInlineCalc.addEventListener("click", () => {
   const isHidden = inlineCalcBody.classList.toggle("hidden");
-  toggleCalcText.textContent = isHidden ? "展开快速计算" : "收起快速计算";
+  toggleCalcText.textContent = isHidden ? tr("expandCalc") : tr("collapseCalc");
   if (!isHidden) {
     renderInlineCalc();
     calcExpr.focus();
@@ -327,7 +407,7 @@ calcExpr.addEventListener("input", renderInlineCalc);
 
 refreshBtn.addEventListener("click", async () => {
   refreshBtn.disabled = true;
-  rateStatus.textContent = "刷新中...";
+  rateStatus.textContent = tr("ratesRefreshing");
   const res = await chrome.runtime.sendMessage({ type: "REFRESH_RATES" });
   state.ratesCache = res.ratesCache;
   rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>货币计算器 - 智能货币转换器</title>
+  <title>Multi-Currency Calculator</title>
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
@@ -11,8 +11,8 @@
     <div class="brand">
       <img src="icons/icon.svg" alt="" class="logo" />
       <div>
-        <h1>多币种计算器 <span id="versionBadge" class="version-badge">v-</span></h1>
-        <p class="sub">输入金额或算式（如 780*12），实时一对多换算</p>
+        <h1><span data-i18n="calcTitle">Multi-Currency Calculator</span> <span id="versionBadge" class="version-badge">v-</span></h1>
+        <p class="sub" data-i18n="calcSub">Enter an amount or expression for 1-to-N conversion</p>
       </div>
     </div>
   </header>
@@ -20,9 +20,9 @@
   <section class="card input-card">
     <div class="base-row">
       <select id="baseCurrency" class="base-select"></select>
-      <button id="clearBtn" type="button" class="btn-ghost" title="清空">清空</button>
+      <button id="clearBtn" type="button" class="btn-ghost" data-i18n="clear">Clear</button>
     </div>
-    <input id="exprInput" class="expr-input" type="text" value="1000" placeholder="输入金额或算式，例如 780*12" autocomplete="off" />
+    <input id="exprInput" class="expr-input" type="text" value="1000" data-i18n-placeholder="exprPlaceholder" autocomplete="off" />
     <div id="exprPreview" class="expr-preview"></div>
     <div class="quick-bar">
       <button type="button" data-quick="100">100</button>
@@ -35,26 +35,30 @@
 
   <section class="card">
     <div class="section-head">
-      <span class="section-title">换算结果（点击金额复制 · 点击币种设为基准）</span>
+      <span class="section-title" data-i18n="resultsHeader">Results</span>
     </div>
     <div id="resultList" class="result-list"></div>
   </section>
 
   <section class="card">
     <div class="section-head">
-      <span class="section-title">管理显示币种</span>
+      <span class="section-title" data-i18n="manageCurrencies">Manage Currencies</span>
       <span id="selectedCount" class="muted"></span>
     </div>
-    <input id="filterInput" class="filter-input" type="text" placeholder="搜索添加或取消币种..." />
+    <input id="filterInput" class="filter-input" type="text" data-i18n-placeholder="filterPlaceholder" />
     <div id="pickerGrid" class="picker-grid"></div>
   </section>
 
   <footer class="footer">
-    <span id="rateStatus" class="status">汇率加载中...</span>
-    <button id="refreshBtn" type="button" class="btn-link">刷新汇率</button>
+    <span id="rateStatus" class="status"></span>
+    <div class="footer-right">
+      <select id="langSelect" class="lang-select" aria-label="Language"></select>
+      <button id="refreshBtn" type="button" class="btn-link" data-i18n="refreshRates">Refresh</button>
+    </div>
   </footer>
 
   <script src="currencies.js"></script>
+  <script src="i18n.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

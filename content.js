@@ -5,6 +5,7 @@
   window.__SCC_INITIALIZED__ = true;
 
   const { CURRENCY_MAP, DEFAULT_TARGETS, formatMoney } = globalThis.SCC_DATA || {};
+  const { currencyName } = globalThis.SCC_I18N || {};
   if (!CURRENCY_MAP) return;
 
   const TOOLTIP_ID = "scc-hover-tooltip";
@@ -128,7 +129,7 @@
         pointer-events: none;
         display: none;
         min-width: 210px;
-        max-width: 280px;
+        max-width: 300px;
         padding: 10px 12px;
         border-radius: 12px;
         background: rgba(255, 255, 255, 0.96);
@@ -436,7 +437,7 @@
     const tt = ensureTooltip();
     const srcMeta = CURRENCY_MAP[sourceItem.code];
     const srcFlag = srcMeta?.flag || "";
-    const srcName = srcMeta?.name || sourceItem.code;
+    const srcName = currencyName ? currencyName(sourceItem.code, currentSettings?.language) : (srcMeta?.name || sourceItem.code);
 
     tt.innerHTML = `
       <div class="scc-tt-head">

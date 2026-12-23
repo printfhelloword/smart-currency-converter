@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "スマート通貨コンバーター (Smart Currency Converter)"
+  },
+  "extDesc": {
+    "message": "価格にホバーするだけで複数通貨へ即時換算。¥/$ /kr の自動判別とサイドパネル電卓を内蔵。"
+  }
+}

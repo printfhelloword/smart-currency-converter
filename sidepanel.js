@@ -1,4 +1,5 @@
 const { CURRENCIES, CURRENCY_MAP, DEFAULT_TARGETS, formatMoney } = globalThis.SCC_DATA;
+const { SUPPORTED_LANGS, resolveLang, t, currencyName } = globalThis.SCC_I18N;
 
 const versionBadge = document.getElementById("versionBadge");
 const baseCurrency = document.getElementById("baseCurrency");
@@ -10,11 +11,23 @@ const selectedCount = document.getElementById("selectedCount");
 const filterInput = document.getElementById("filterInput");
 const pickerGrid = document.getElementById("pickerGrid");
 const rateStatus = document.getElementById("rateStatus");
+const langSelect = document.getElementById("langSelect");
 const refreshBtn = document.getElementById("refreshBtn");
 
 let state = null;
 
-// Safe arithmetic expression parser (+ - * / parentheses)
+function getLangPref() {
+  return state?.settings?.language || "auto";
+}
+
+function tr(key, vars) {
+  return t(key, getLangPref(), vars);
+}
+
+function cName(code) {
+  return currencyName(code, getLangPref());
+}
+
 function evalSafeExpression(input) {
   const cleaned = String(input || "").replace(/,/g, "").replace(/\s+/g, "");
   if (!cleaned || !/^[0-9+\-*/().]+$/.test(cleaned)) return NaN;
@@ -62,29 +75,34 @@ function evalSafeExpression(input) {
 function parseSelectedText(raw) {
   if (!raw) return null;
   const text = raw.trim();
-  const numMatch = text.match(/\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?/);
+  const numMatch = text.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/);
   if (!numMatch) return null;
   const amount = numMatch[0].replace(/,/g, "");
   let code = null;
-  if (/JPY|JP¥|円/i.test(text)) code = "JPY";
-  else if (/CNY|RMB|CN¥/i.test(text)) code = "CNY";
-  else if (/HK\$|HKD/i.test(text)) code = "HKD";
-  else if (/NT\$|TWD/i.test(text)) code = "TWD";
-  else if (/US\$|USD|\$/i.test(text)) code = "USD";
-  else if (/EUR|€/i.test(text)) code = "EUR";
-  else if (/GBP|£/i.test(text)) code = "GBP";
-  else if (/KRW|₩/i.test(text)) code = "KRW";
-  else if (/THB|฿/i.test(text)) code = "THB";
-  else if (/[¥￥]/.test(text)) code = "JPY";
+  const isoMatch = text.match(/\b(CNY|RMB|JPY|USD|EUR|GBP|HKD|TWD|MOP|KRW|SGD|AUD|NZD|CAD|CHF|THB|MYR|VND|PHP|IDR|INR|RUB|TRY|BRL|MXN|AED|SAR|SEK|NOK|DKK)\b/i);
+  if (isoMatch) {
+    const up = isoMatch[1].toUpperCase();
+    code = up === "RMB" ? "CNY" : up;
+  } else if (/JP¥|円/i.test(text)) code = "JPY";
+  else if (/CN¥/i.test(text)) code = "CNY";
+  else if (/HK\$/i.test(text)) code = "HKD";
+  else if (/NT\$/i.test(text)) code = "TWD";
+  else if (/US\$|\$/i.test(text)) code = "USD";
+  else if (/€/.test(text)) code = "EUR";
+  else if (/£/.test(text)) code = "GBP";
+  else if (/₩/.test(text)) code = "KRW";
+  else if (/฿/.test(text)) code = "THB";
+  else if (/₹/.test(text)) code = "INR";
+  else if (/[¥￥]/.test(text)) code = state?.settings?.symbolDefaults?.yen || "JPY";
   return { amount, code };
 }
 
 function formatTime(ts, source) {
-  if (!ts || source === "fallback") return "离线兜底汇率";
+  if (!ts || source === "fallback") return tr("ratesFallback");
   const d = new Date(ts);
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  return `实时汇率 · ${hh}:${mm} 更新`;
+  return tr("ratesUpdated", { time: `${hh}:${mm}` });
 }
 
 function getTargets() {
@@ -92,10 +110,34 @@ function getTargets() {
   return Array.isArray(list) && list.length ? list : DEFAULT_TARGETS;
 }
 
-async function saveTargets(nextTargets) {
-  const next = { ...state.settings, targetCurrencies: nextTargets };
+async function saveSettings(patch) {
+  const next = { ...state.settings, ...patch };
   state.settings = next;
   await chrome.storage.local.set({ settings: next });
+}
+
+function populateBaseCurrency() {
+  const prev = baseCurrency.value || "JPY";
+  baseCurrency.innerHTML = CURRENCIES.map(
+    (c) => `<option value="${c.code}">${c.flag} ${c.code} · ${cName(c.code)}</option>`
+  ).join("");
+  baseCurrency.value = prev;
+}
+
+function applyI18n() {
+  document.documentElement.lang = resolveLang(getLangPref());
+  document.title = `${tr("calcTitle")} - ${tr("appName")}`;
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = tr(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = tr(el.dataset.i18nPlaceholder);
+  });
+  langSelect.value = getLangPref();
+  populateBaseCurrency();
+  renderPicker();
+  renderResults();
+  rateStatus.textContent = formatTime(state?.ratesCache?.updatedAt, state?.ratesCache?.source);
 }
 
 function renderResults() {
@@ -113,7 +155,7 @@ function renderResults() {
   const list = targets.length ? targets : getTargets();
 
   if (!Number.isFinite(val)) {
-    resultList.innerHTML = `<div class="muted">请输入有效数字或算式（支持 + - * / 括号）</div>`;
+    resultList.innerHTML = `<div class="muted">${tr("invalidExpr")}</div>`;
     return;
   }
 
@@ -128,14 +170,14 @@ function renderResults() {
       const moneyStr = formatMoney(converted, to);
       return `
         <div class="result-row">
-          <div class="res-left" data-set-base="${to}" title="点击将 ${to} 设为基准货币">
+          <div class="res-left" data-set-base="${to}" title="${tr("clickToSetBase", { code: to })}">
             <span class="res-flag">${m?.flag || ""}</span>
             <div>
               <div class="res-code">${to}</div>
-              <div class="res-name">${m?.name || ""}</div>
+              <div class="res-name">${cName(to)}</div>
             </div>
           </div>
-          <div class="res-right" data-copy="${moneyStr}" title="点击复制金额">
+          <div class="res-right" data-copy="${moneyStr}" title="${tr("clickToCopy")}">
             <div class="res-val">${moneyStr}</div>
             <div class="res-rate">1 ${from} ≈ ${unitRate.toFixed(4)} ${to}</div>
           </div>
@@ -157,7 +199,7 @@ function renderResults() {
         await navigator.clipboard.writeText(el.dataset.copy);
         const valNode = el.querySelector(".res-val");
         const orig = valNode.textContent;
-        valNode.textContent = "已复制";
+        valNode.textContent = tr("copied");
         setTimeout(() => (valNode.textContent = orig), 900);
       } catch {}
     });
@@ -166,20 +208,26 @@ function renderResults() {
 
 function renderPicker() {
   const targets = getTargets();
-  selectedCount.textContent = `已选 ${targets.length} 种`;
+  selectedCount.textContent = tr("selectedCount", { count: targets.length });
   const q = filterInput.value.trim().toLowerCase();
-  const filtered = CURRENCIES.filter(
-    (c) => !q || c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)
-  );
+  const filtered = CURRENCIES.filter((c) => {
+    if (!q) return true;
+    return (
+      c.code.toLowerCase().includes(q) ||
+      c.name.toLowerCase().includes(q) ||
+      cName(c.code).toLowerCase().includes(q)
+    );
+  });
 
   pickerGrid.innerHTML = filtered
     .map((c) => {
       const active = targets.includes(c.code) ? "active" : "";
+      const localized = cName(c.code);
       return `
-        <button type="button" class="pick-btn ${active}" data-code="${c.code}" title="${c.code} ${c.name}">
+        <button type="button" class="pick-btn ${active}" data-code="${c.code}" title="${c.code} ${localized}">
           <span>${c.flag}</span>
           <span>${c.code}</span>
-          <span class="muted">${c.name}</span>
+          <span class="muted">${localized}</span>
         </button>
       `;
     })
@@ -196,7 +244,7 @@ function renderPicker() {
       } else {
         next = [...cur, code];
       }
-      await saveTargets(next);
+      await saveSettings({ targetCurrencies: next });
       renderPicker();
       renderResults();
     });
@@ -216,27 +264,26 @@ function applyPendingCalc(pending) {
 
 async function init() {
   versionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
-  baseCurrency.innerHTML = CURRENCIES.map(
-    (c) => `<option value="${c.code}">${c.flag} ${c.code} · ${c.name}</option>`
-  ).join("");
-  baseCurrency.value = "JPY";
+  langSelect.innerHTML = SUPPORTED_LANGS.map((l) => `<option value="${l.code}">${l.label}</option>`).join("");
 
   state = await chrome.runtime.sendMessage({ type: "GET_STATE" });
-  rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
+  applyI18n();
 
   const { pendingCalc } = await chrome.storage.local.get("pendingCalc");
   if (pendingCalc && Date.now() - pendingCalc.ts < 60000) {
     applyPendingCalc(pendingCalc);
     await chrome.storage.local.remove("pendingCalc");
   }
-
-  renderPicker();
-  renderResults();
 }
 
 baseCurrency.addEventListener("change", renderResults);
 exprInput.addEventListener("input", renderResults);
 filterInput.addEventListener("input", renderPicker);
+
+langSelect.addEventListener("change", async () => {
+  await saveSettings({ language: langSelect.value });
+  applyI18n();
+});
 
 clearBtn.addEventListener("click", () => {
   exprInput.value = "";
@@ -261,7 +308,7 @@ document.querySelectorAll("[data-op]").forEach((btn) => {
 
 refreshBtn.addEventListener("click", async () => {
   refreshBtn.disabled = true;
-  rateStatus.textContent = "刷新中...";
+  rateStatus.textContent = tr("ratesRefreshing");
   const res = await chrome.runtime.sendMessage({ type: "REFRESH_RATES" });
   state.ratesCache = res.ratesCache;
   rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
@@ -273,8 +320,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (changes.settings?.newValue) {
     state.settings = changes.settings.newValue;
-    renderPicker();
-    renderResults();
+    applyI18n();
   }
   if (changes.ratesCache?.newValue) {
     state.ratesCache = changes.ratesCache.newValue;

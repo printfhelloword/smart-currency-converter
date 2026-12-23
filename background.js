@@ -1,13 +1,15 @@
 // Background service worker: live exchange rates cache + settings migration + side panel & context menu
-importScripts("currencies.js");
+importScripts("currencies.js", "i18n.js");
 
 const { FALLBACK_RATES, DEFAULT_TARGETS } = globalThis.SCC_DATA;
+const { t } = globalThis.SCC_I18N;
 const API_URL = "https://open.er-api.com/v6/latest/CNY";
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const MENU_CALC_ID = "scc-convert-in-sidepanel";
 
 const DEFAULT_SETTINGS = {
   enabled: true,
+  language: "auto", // "auto" | "zh-CN" | "zh-TW" | "en" | "ja"
   targetCurrencies: [...DEFAULT_TARGETS], // 1-to-N target list
   symbolDefaults: {
     yen: "CNY",    // ¥ / ￥ fallback
@@ -84,25 +86,35 @@ async function fetchRates(force = false) {
   }
 }
 
-function setupContextMenu() {
+function setupContextMenu(langPref = "auto") {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU_CALC_ID,
-      title: "在侧边栏换算 “%s”",
+      title: t("contextMenuConvert", langPref),
       contexts: ["selection"]
     });
   });
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await initDefaults();
-  setupContextMenu();
+  const settings = await initDefaults();
+  setupContextMenu(settings.language);
   await fetchRates(true);
 });
 
 chrome.runtime.onStartup.addListener(async () => {
-  await initDefaults();
+  const settings = await initDefaults();
+  setupContextMenu(settings.language);
   await fetchRates(false);
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes.settings?.newValue) return;
+  const oldLang = changes.settings.oldValue?.language;
+  const newLang = changes.settings.newValue?.language;
+  if (oldLang !== newLang) {
+    setupContextMenu(newLang);
+  }
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
