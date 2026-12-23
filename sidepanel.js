@@ -113,7 +113,7 @@ function getTargets() {
 async function saveSettings(patch) {
   const next = { ...state.settings, ...patch };
   state.settings = next;
-  await chrome.storage.local.set({ settings: next });
+  await chrome.storage.sync.set({ settings: next });
 }
 
 function populateBaseCurrency() {
@@ -133,6 +133,10 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
     el.placeholder = tr(el.dataset.i18nPlaceholder);
   });
+  langSelect.innerHTML = SUPPORTED_LANGS.map((l) => {
+    const label = l.code === "auto" ? tr("langAuto") : l.label;
+    return `<option value="${l.code}">${label}</option>`;
+  }).join("");
   langSelect.value = getLangPref();
   populateBaseCurrency();
   renderPicker();
@@ -317,19 +321,20 @@ refreshBtn.addEventListener("click", async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local") return;
-  if (changes.settings?.newValue) {
+  if (area === "sync" && changes.settings?.newValue) {
     state.settings = changes.settings.newValue;
     applyI18n();
   }
-  if (changes.ratesCache?.newValue) {
-    state.ratesCache = changes.ratesCache.newValue;
-    rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
-    renderResults();
-  }
-  if (changes.pendingCalc?.newValue) {
-    applyPendingCalc(changes.pendingCalc.newValue);
-    chrome.storage.local.remove("pendingCalc");
+  if (area === "local") {
+    if (changes.ratesCache?.newValue) {
+      state.ratesCache = changes.ratesCache.newValue;
+      rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
+      renderResults();
+    }
+    if (changes.pendingCalc?.newValue) {
+      applyPendingCalc(changes.pendingCalc.newValue);
+      chrome.storage.local.remove("pendingCalc");
+    }
   }
 });
 

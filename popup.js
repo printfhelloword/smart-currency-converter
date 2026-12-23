@@ -5,8 +5,13 @@ const versionBadge = document.getElementById("versionBadge");
 const hostLabel = document.getElementById("hostLabel");
 const enabledSwitchLabel = document.getElementById("enabledSwitchLabel");
 const enabledToggle = document.getElementById("enabledToggle");
+const triggerCard = document.getElementById("triggerCard");
+const hoverToggle = document.getElementById("hoverToggle");
+const selectionToggle = document.getElementById("selectionToggle");
 const targetCount = document.getElementById("targetCount");
+const togglePickerBtn = document.getElementById("togglePickerBtn");
 const selectedChips = document.getElementById("selectedChips");
+const pickerDrawer = document.getElementById("pickerDrawer");
 const currencySearch = document.getElementById("currencySearch");
 const currencyGrid = document.getElementById("currencyGrid");
 const detectBadge = document.getElementById("detectBadge");
@@ -110,7 +115,16 @@ function getTargets() {
 async function saveSettings(patch) {
   const next = { ...state.settings, ...patch };
   state.settings = next;
-  await chrome.storage.local.set({ settings: next });
+  await chrome.storage.sync.set({ settings: next });
+}
+
+function syncTriggerCardState() {
+  triggerCard.classList.toggle("disabled", !enabledToggle.checked);
+}
+
+function updatePickerButtonText() {
+  const isHidden = pickerDrawer.classList.contains("hidden");
+  togglePickerBtn.textContent = isHidden ? tr("addCurrency") : tr("doneAdding");
 }
 
 function populateDynamicSelects() {
@@ -135,6 +149,12 @@ function populateDynamicSelects() {
   const prevCalcFrom = calcFrom.value || "JPY";
   calcFrom.innerHTML = CURRENCIES.map((c) => `<option value="${c.code}">${c.flag} ${c.code}</option>`).join("");
   calcFrom.value = prevCalcFrom;
+
+  langSelect.innerHTML = SUPPORTED_LANGS.map((l) => {
+    const label = l.code === "auto" ? tr("langAuto") : l.label;
+    return `<option value="${l.code}">${label}</option>`;
+  }).join("");
+  langSelect.value = getLangPref();
 }
 
 function applyI18n() {
@@ -154,6 +174,7 @@ function applyI18n() {
   }
   const isCalcHidden = inlineCalcBody.classList.contains("hidden");
   toggleCalcText.textContent = isCalcHidden ? tr("expandCalc") : tr("collapseCalc");
+  updatePickerButtonText();
 
   populateDynamicSelects();
   renderTargets();
@@ -168,12 +189,13 @@ function applyI18n() {
 function renderTargets() {
   const targets = getTargets();
   targetCount.textContent = tr("selectedCount", { count: targets.length });
+  selectedChips.title = tr("dragToReorder");
 
   selectedChips.innerHTML = targets
     .map((code) => {
       const m = CURRENCY_MAP[code];
       return `
-        <span class="chip-selected">
+        <span class="chip-selected" draggable="true" data-code="${code}" title="${tr("dragToReorder")}">
           ${m?.flag || ""} ${code}
           <button type="button" data-remove="${code}" title="${tr("remove")}">×</button>
         </span>
@@ -181,8 +203,49 @@ function renderTargets() {
     })
     .join("");
 
+  let draggedCode = null;
+  selectedChips.querySelectorAll(".chip-selected").forEach((chip) => {
+    chip.addEventListener("dragstart", (e) => {
+      draggedCode = chip.dataset.code;
+      chip.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", draggedCode);
+    });
+    chip.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (draggedCode && draggedCode !== chip.dataset.code) {
+        chip.classList.add("drag-over");
+      }
+    });
+    chip.addEventListener("dragleave", () => {
+      chip.classList.remove("drag-over");
+    });
+    chip.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      chip.classList.remove("drag-over");
+      const targetCode = chip.dataset.code;
+      if (!draggedCode || draggedCode === targetCode) return;
+      const cur = [...getTargets()];
+      const fromIdx = cur.indexOf(draggedCode);
+      const toIdx = cur.indexOf(targetCode);
+      if (fromIdx < 0 || toIdx < 0) return;
+      cur.splice(fromIdx, 1);
+      cur.splice(toIdx, 0, draggedCode);
+      await saveSettings({ targetCurrencies: cur });
+      renderTargets();
+      renderInlineCalc();
+    });
+    chip.addEventListener("dragend", () => {
+      draggedCode = null;
+      selectedChips.querySelectorAll(".chip-selected").forEach((c) => {
+        c.classList.remove("dragging", "drag-over");
+      });
+    });
+  });
+
   selectedChips.querySelectorAll("button[data-remove]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
       const code = btn.dataset.remove;
       const cur = getTargets();
       if (cur.length <= 1) return;
@@ -322,6 +385,9 @@ async function init() {
 
   state = await chrome.runtime.sendMessage({ type: "GET_STATE" });
   enabledToggle.checked = state.settings.enabled !== false;
+  hoverToggle.checked = state.settings.hoverEnabled !== false;
+  selectionToggle.checked = state.settings.selectionEnabled !== false;
+  syncTriggerCardState();
   langSelect.value = state.settings.language || "auto";
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -336,6 +402,13 @@ async function init() {
 
   applyI18n();
   if (activeHostname) refreshPageInfo();
+
+  // Re-enable switch transitions only after initial state has painted
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.body.classList.remove("no-transitions");
+    });
+  });
 }
 
 async function updateSymbolDefault(key, val) {
@@ -347,7 +420,20 @@ async function updateSymbolDefault(key, val) {
   refreshPageInfo();
 }
 
-enabledToggle.addEventListener("change", () => saveSettings({ enabled: enabledToggle.checked }));
+enabledToggle.addEventListener("change", () => {
+  syncTriggerCardState();
+  saveSettings({ enabled: enabledToggle.checked });
+});
+hoverToggle.addEventListener("change", () => saveSettings({ hoverEnabled: hoverToggle.checked }));
+selectionToggle.addEventListener("change", () => saveSettings({ selectionEnabled: selectionToggle.checked }));
+
+togglePickerBtn.addEventListener("click", () => {
+  const isHidden = pickerDrawer.classList.toggle("hidden");
+  updatePickerButtonText();
+  if (!isHidden) {
+    currencySearch.focus();
+  }
+});
 defaultYen.addEventListener("change", () => updateSymbolDefault("yen", defaultYen.value));
 defaultDollar.addEventListener("change", () => updateSymbolDefault("dollar", defaultDollar.value));
 defaultKrone.addEventListener("change", () => updateSymbolDefault("krone", defaultKrone.value));

@@ -28,6 +28,12 @@
   box-sizing: border-box;
 }
 
+body.no-transitions *,
+body.no-transitions *::before,
+body.no-transitions *::after {
+  transition: none !important;
+}
+
 body {
   width: 360px;
   margin: 0;
@@ -56,7 +62,7 @@ body {
 .logo {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -107,12 +113,87 @@ h1 {
   margin-bottom: 9px;
 }
 
+.trigger-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  gap: 10px;
+  transition: opacity 0.18s;
+}
+
+.trigger-card.disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.trigger-item {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.trigger-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.switch-sm {
+  width: 32px;
+  height: 18px;
+}
+
+.switch-sm .slider::before {
+  width: 12px;
+  height: 12px;
+}
+
+.switch-sm input:checked + .slider::before {
+  transform: translateX(14px);
+}
+
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
+}
+
+.card-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-chip-toggle {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--primary);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-chip-toggle:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.picker-drawer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }
 
 .card-title {
@@ -144,7 +225,6 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  margin-bottom: 8px;
 }
 
 .chip-selected {
@@ -157,6 +237,23 @@ h1 {
   color: var(--primary);
   font-size: 11px;
   font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  border: 1px solid transparent;
+  transition: opacity 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+.chip-selected:active {
+  cursor: grabbing;
+}
+
+.chip-selected.dragging {
+  opacity: 0.4;
+}
+
+.chip-selected.drag-over {
+  border-color: var(--primary);
+  transform: scale(1.04);
 }
 
 .chip-selected button {
@@ -434,20 +531,37 @@ h1 {
   gap: 6px;
 }
 
-.lang-select {
+.lang-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
   border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 2px 4px;
-  font-size: 11px;
+  border-radius: 6px;
   background: var(--card);
   color: var(--muted);
-  outline: none;
   cursor: pointer;
 }
 
-.lang-select:focus {
+.lang-picker:focus-within {
   border-color: var(--primary);
   color: var(--text);
+}
+
+.lang-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.lang-select {
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  background: transparent;
+  color: inherit;
+  outline: none;
+  cursor: pointer;
 }
 
 .status {

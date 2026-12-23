@@ -9,19 +9,17 @@
       <stop offset="100%" stop-color="#BAE6FD" />
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" />
-  <!-- Top right-pointing arrow -->
+  <rect x="0" y="0" width="128" height="128" rx="28" fill="url(#bg)" />
   <path
-    d="M30 46 H92 M74 29 L93 46 L74 63"
+    d="M28 45 H94 M75 27 L95 45 L75 63"
     fill="none"
     stroke="#FFFFFF"
     stroke-width="10"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
-  <!-- Bottom left-pointing arrow -->
   <path
-    d="M98 82 H36 M54 65 L35 82 L54 99"
+    d="M100 83 H34 M53 65 L33 83 L53 101"
     fill="none"
     stroke="url(#arrow2)"
     stroke-width="10"

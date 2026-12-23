@@ -49,7 +49,8 @@ body {
 .logo {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  display: block;
+  flex-shrink: 0;
 }
 
 h1 {
@@ -326,20 +327,37 @@ h1 {
   gap: 6px;
 }
 
-.lang-select {
+.lang-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 2px 5px;
-  font-size: 11px;
   background: var(--card);
   color: var(--muted);
-  outline: none;
   cursor: pointer;
 }
 
-.lang-select:focus {
+.lang-picker:focus-within {
   border-color: var(--primary);
   color: var(--text);
+}
+
+.lang-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.lang-select {
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  background: transparent;
+  color: inherit;
+  outline: none;
+  cursor: pointer;
 }
 
 .status {

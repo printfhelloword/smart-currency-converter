@@ -5,7 +5,7 @@
   window.__SCC_INITIALIZED__ = true;
 
   const { CURRENCY_MAP, DEFAULT_TARGETS, formatMoney } = globalThis.SCC_DATA || {};
-  const { currencyName } = globalThis.SCC_I18N || {};
+  const { t, currencyName } = globalThis.SCC_I18N || {};
   if (!CURRENCY_MAP) return;
 
   const TOOLTIP_ID = "scc-hover-tooltip";
@@ -55,58 +55,82 @@
   const NUM_CHF = String.raw`(?:\d{1,3}(?:[',. ]\d{3})+|\d+)(?:[.,]\d{1,2})?`;
   const NUM_INT_EU = String.raw`(?:\d{1,3}(?:[.,]\d{3})+|\d+)`;
   const NUM_INR = String.raw`(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?`;
+  // Optional Western scale suffix (k/K, M/m, B/b) & East Asian compound Wan/Yi (e.g. 1万2000, 2.5万, 1.2億)
+  const SCALE_EN = String.raw`(?:\s*[kKmMbB]\b)?`;
+  const NUM_CJK = String.raw`(?:\d+(?:\.\d+)?[万萬億亿](?:\d{1,4})?|${NUM_DEC})`;
   // Inline horizontal space only (never cross newlines when pairing a currency code with a number)
   const HS = String.raw`[ \t\u00A0]*`;
   const ISO_CODES = "CNY|RMB|JPY|USD|EUR|GBP|HKD|TWD|MOP|KRW|SGD|AUD|NZD|CAD|CHF|THB|MYR|VND|PHP|IDR|INR|RUB|TRY|BRL|MXN|AED|SAR|SEK|NOK|DKK";
+  const NL_CURRENCY_MAP = {
+    "元": "CNY", "块": "CNY", "塊": "CNY", "人民币": "CNY", "人民幣": "CNY", "人民元": "CNY",
+    "日元": "JPY", "日圆": "JPY", "日圓": "JPY", "日币": "JPY", "日幣": "JPY", "円": "JPY",
+    "美元": "USD", "美金": "USD", "美刀": "USD", "米ドル": "USD", "ドル": "USD",
+    "欧元": "EUR", "歐元": "EUR", "ユーロ": "EUR",
+    "英镑": "GBP", "英鎊": "GBP", "ポンド": "GBP",
+    "港币": "HKD", "港幣": "HKD", "港元": "HKD", "香港ドル": "HKD",
+    "新台币": "TWD", "新台幣": "TWD", "台币": "TWD", "台幣": "TWD", "台湾ドル": "TWD",
+    "韩元": "KRW", "韓元": "KRW", "韩币": "KRW", "韓幣": "KRW", "ウォン": "KRW",
+    "新加坡元": "SGD", "新币": "SGD", "新幣": "SGD", "新元": "SGD",
+    "澳元": "AUD", "澳币": "AUD", "澳幣": "AUD", "豪ドル": "AUD",
+    "加元": "CAD", "加币": "CAD", "加幣": "CAD", "加拿大元": "CAD",
+    "泰铢": "THB", "泰銖": "THB", "バーツ": "THB",
+    "马币": "MYR", "馬幣": "MYR", "林吉特": "MYR",
+    "越南盾": "VND", "印尼盾": "IDR", "印度卢比": "INR", "卢比": "INR", "盧比": "INR",
+    "卢布": "RUB", "盧布": "RUB", "瑞郎": "CHF", "瑞士法郎": "CHF"
+  };
+  const NL_UNITS_PATTERN = Object.keys(NL_CURRENCY_MAP)
+    .sort((a, b) => b.length - a.length)
+    .join("|");
 
   const PRICE_REGEX = new RegExp(
     [
-      // Universal suffix: "<number> <ISO_CODE>" (e.g. "496.08 INR", "5 EUR", "1,200 USD")
-      `(?<iso_suf_num>${NUM_DEC})${HS}(?<iso_suf>\\b(?:${ISO_CODES})\\b)`,
-      // Explicit JP¥ / JPY / 円
-      `(?<jpy_pre>(?:JPY|JP¥|JP￥)${HS})(?<jpy_pre_num>${NUM_DEC})`,
-      `(?<jpy_suf_num>${NUM_DEC})${HS}(?<jpy_suf>円)`,
+      // Universal suffix: "<number>[k/M/B] <ISO_CODE>" (e.g. "496.08 INR", "1.5k USD", "2.5M VND")
+      `(?<iso_suf_num>${NUM_DEC}${SCALE_EN})${HS}(?<iso_suf>\\b(?:${ISO_CODES})\\b)`,
+      // Natural-language East Asian amounts (e.g. "1万2000円", "2.5万円", "350美元", "1.5万元", "500港币")
+      `(?<nl_num>${NUM_CJK})${HS}(?<nl_unit>${NL_UNITS_PATTERN})`,
+      // Explicit JP¥ / JPY
+      `(?<jpy_pre>(?:JPY|JP¥|JP￥)${HS})(?<jpy_pre_num>${NUM_DEC}${SCALE_EN})`,
       // Explicit CN¥ / CNY / RMB
-      `(?<cny_pre>(?:CNY|RMB|CN¥|CN￥)${HS})(?<cny_pre_num>${NUM_DEC})`,
-      // Ambiguous ¥ / ￥
-      `(?<yen_sym>[¥￥]${HS})(?<yen_num>${NUM_STD})`,
-      // Symbol & prefix currencies
-      `(?<hkd_sym>(?:HK\\$|HKD${HS})${HS})(?<hkd_num>${NUM_STD})`,
-      `(?<twd_sym>(?:NT\\$|TWD${HS})${HS})(?<twd_num>${NUM_STD})`,
-      `(?<mop_sym>(?:MOP\\$|MOP${HS})${HS})(?<mop_num>${NUM_STD})`,
-      `(?<sgd_sym>(?:S\\$|SGD${HS})${HS})(?<sgd_num>${NUM_STD})`,
-      `(?<aud_sym>(?:A\\$|AUD${HS})${HS})(?<aud_num>${NUM_STD})`,
-      `(?<nzd_sym>(?:NZ\\$|NZD${HS})${HS})(?<nzd_num>${NUM_STD})`,
-      `(?<cad_sym>(?:C\\$|CAD${HS})${HS})(?<cad_num>${NUM_STD})`,
-      `(?<brl_sym>(?:R\\$|BRL${HS})${HS})(?<brl_num>${NUM_EU})`,
-      `(?<mxn_sym>(?:MX\\$|MXN${HS})${HS})(?<mxn_num>${NUM_STD})`,
-      `(?<usd_sym>(?:US\\$|USD${HS})${HS})(?<usd_num>${NUM_STD})`,
-      `(?<dollar_sym>\\$${HS})(?<dollar_num>${NUM_STD})`,
-      `(?<eur_sym>(?:EUR${HS}|€)${HS})(?<eur_num>${NUM_EU})`,
-      `(?<gbp_sym>(?:GBP${HS}|£)${HS})(?<gbp_num>${NUM_STD})`,
-      `(?<chf_sym>CHF${HS})(?<chf_num>${NUM_CHF})`,
-      `(?<krw_sym>(?:KRW${HS}|₩)${HS})(?<krw_num>${NUM_INT})`,
-      `(?<thb_sym>(?:THB${HS}|฿)${HS})(?<thb_num>${NUM_STD})`,
-      `(?<myr_sym>(?:MYR${HS}|\\bRM${HS}))${HS}(?<myr_num>${NUM_STD})`,
-      `(?<vnd_sym>(?:VND${HS}|₫)${HS})(?<vnd_num>${NUM_INT_EU})`,
-      `(?<vnd_suf_num>${NUM_INT_EU})${HS}(?<vnd_suf>₫)`,
-      `(?<php_sym>(?:PHP${HS}|₱)${HS})(?<php_num>${NUM_STD})`,
-      `(?<idr_sym>(?:IDR${HS}|\\bRp\\.?${HS}))${HS}(?<idr_num>${NUM_INT_EU})`,
-      `(?<inr_sym>(?:INR${HS}|₹)${HS})(?<inr_num>${NUM_INR})`,
-      `(?<rub_sym>(?:RUB${HS}|₽)${HS})(?<rub_num>${NUM_EU_SPACE})`,
-      `(?<try_sym>(?:TRY${HS}|₺)${HS})(?<try_num>${NUM_EU})`,
-      `(?<aed_sym>AED${HS})(?<aed_num>${NUM_STD})`,
-      `(?<sar_sym>SAR${HS})(?<sar_num>${NUM_STD})`,
-      `(?<sek_sym>SEK${HS})(?<sek_num>${NUM_EU_SPACE})`,
-      `(?<nok_sym>NOK${HS})(?<nok_num>${NUM_EU_SPACE})`,
-      `(?<dkk_sym>DKK${HS})(?<dkk_num>${NUM_EU_SPACE})`,
-      `(?<kr_pre>\\bkr\\.?${HS})(?<kr_pre_num>${NUM_EU_SPACE})`,
-      `(?<kr_suf_num>${NUM_EU_SPACE})${HS}(?<kr_suf>kr\\b\\.?)`
+      `(?<cny_pre>(?:CNY|RMB|CN¥|CN￥)${HS})(?<cny_pre_num>${NUM_DEC}${SCALE_EN})`,
+      // Ambiguous ¥ / ￥ (supports 1.5万 / 2k)
+      `(?<yen_sym>[¥￥]${HS})(?<yen_num>${NUM_CJK}${SCALE_EN})`,
+      // Symbol & prefix currencies (with optional k/M/B scale)
+      `(?<hkd_sym>(?:HK\\$|HKD${HS})${HS})(?<hkd_num>${NUM_STD}${SCALE_EN})`,
+      `(?<twd_sym>(?:NT\\$|TWD${HS})${HS})(?<twd_num>${NUM_STD}${SCALE_EN})`,
+      `(?<mop_sym>(?:MOP\\$|MOP${HS})${HS})(?<mop_num>${NUM_STD}${SCALE_EN})`,
+      `(?<sgd_sym>(?:S\\$|SGD${HS})${HS})(?<sgd_num>${NUM_STD}${SCALE_EN})`,
+      `(?<aud_sym>(?:A\\$|AUD${HS})${HS})(?<aud_num>${NUM_STD}${SCALE_EN})`,
+      `(?<nzd_sym>(?:NZ\\$|NZD${HS})${HS})(?<nzd_num>${NUM_STD}${SCALE_EN})`,
+      `(?<cad_sym>(?:C\\$|CAD${HS})${HS})(?<cad_num>${NUM_STD}${SCALE_EN})`,
+      `(?<brl_sym>(?:R\\$|BRL${HS})${HS})(?<brl_num>${NUM_EU}${SCALE_EN})`,
+      `(?<mxn_sym>(?:MX\\$|MXN${HS})${HS})(?<mxn_num>${NUM_STD}${SCALE_EN})`,
+      `(?<usd_sym>(?:US\\$|USD${HS})${HS})(?<usd_num>${NUM_STD}${SCALE_EN})`,
+      `(?<dollar_sym>\\$${HS})(?<dollar_num>${NUM_STD}${SCALE_EN})`,
+      `(?<eur_sym>(?:EUR${HS}|€)${HS})(?<eur_num>${NUM_EU}${SCALE_EN})`,
+      `(?<gbp_sym>(?:GBP${HS}|£)${HS})(?<gbp_num>${NUM_STD}${SCALE_EN})`,
+      `(?<chf_sym>CHF${HS})(?<chf_num>${NUM_CHF}${SCALE_EN})`,
+      `(?<krw_sym>(?:KRW${HS}|₩)${HS})(?<krw_num>${NUM_INT}${SCALE_EN})`,
+      `(?<thb_sym>(?:THB${HS}|฿)${HS})(?<thb_num>${NUM_STD}${SCALE_EN})`,
+      `(?<myr_sym>(?:MYR${HS}|\\bRM${HS}))${HS}(?<myr_num>${NUM_STD}${SCALE_EN})`,
+      `(?<vnd_sym>(?:VND${HS}|₫)${HS})(?<vnd_num>${NUM_INT_EU}${SCALE_EN})`,
+      `(?<vnd_suf_num>${NUM_INT_EU}${SCALE_EN})${HS}(?<vnd_suf>₫)`,
+      `(?<php_sym>(?:PHP${HS}|₱)${HS})(?<php_num>${NUM_STD}${SCALE_EN})`,
+      `(?<idr_sym>(?:IDR${HS}|\\bRp\\.?${HS}))${HS}(?<idr_num>${NUM_INT_EU}${SCALE_EN})`,
+      `(?<inr_sym>(?:INR${HS}|₹)${HS})(?<inr_num>${NUM_INR}${SCALE_EN})`,
+      `(?<rub_sym>(?:RUB${HS}|₽)${HS})(?<rub_num>${NUM_EU_SPACE}${SCALE_EN})`,
+      `(?<try_sym>(?:TRY${HS}|₺)${HS})(?<try_num>${NUM_EU}${SCALE_EN})`,
+      `(?<aed_sym>AED${HS})(?<aed_num>${NUM_STD}${SCALE_EN})`,
+      `(?<sar_sym>SAR${HS})(?<sar_num>${NUM_STD}${SCALE_EN})`,
+      `(?<sek_sym>SEK${HS})(?<sek_num>${NUM_EU_SPACE}${SCALE_EN})`,
+      `(?<nok_sym>NOK${HS})(?<nok_num>${NUM_EU_SPACE}${SCALE_EN})`,
+      `(?<dkk_sym>DKK${HS})(?<dkk_num>${NUM_EU_SPACE}${SCALE_EN})`,
+      `(?<kr_pre>\\bkr\\.?${HS})(?<kr_pre_num>${NUM_EU_SPACE}${SCALE_EN})`,
+      `(?<kr_suf_num>${NUM_EU_SPACE}${SCALE_EN})${HS}(?<kr_suf>kr\\b\\.?)`
     ].join("|"),
     "g"
   );
 
-  const QUICK_PRICE_HINT = /[¥￥$€£₩円฿₫₱₹₽₺]|\bkr\b|JPY|CNY|RMB|USD|EUR|GBP|HKD|TWD|MOP|SGD|AUD|NZD|CAD|CHF|KRW|THB|MYR|RM\s*\d|VND|PHP|IDR|Rp\.?\s*\d|INR|RUB|TRY|BRL|MXN|AED|SAR|SEK|NOK|DKK/i;
+  const QUICK_PRICE_HINT = /[¥￥$€£₩円元块塊镑鎊铢銖盾卢盧币幣ドルユーロポンドウォンバーツ฿₫₱₹₽₺]|\bkr\b|JPY|CNY|RMB|USD|EUR|GBP|HKD|TWD|MOP|SGD|AUD|NZD|CAD|CHF|KRW|THB|MYR|RM\s*\d|VND|PHP|IDR|Rp\.?\s*\d|INR|RUB|TRY|BRL|MXN|AED|SAR|SEK|NOK|DKK/i;
 
   const SKIP_TAGS = new Set([
     "SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "OPTION",
@@ -117,6 +141,15 @@
   let currentRates = null;
   let hoverTimer = null;
   let tooltipEl = null;
+  let pinnedBySelection = false;
+
+  function isContextValid() {
+    try {
+      return Boolean(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
 
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
@@ -187,7 +220,23 @@
       #${TOOLTIP_ID} .scc-tt-row:first-child .scc-tt-val {
         font-size: 15px;
       }
+      #${TOOLTIP_ID}.scc-interactive {
+        pointer-events: auto;
+      }
+      #${TOOLTIP_ID}.scc-interactive .scc-tt-row {
+        padding: 3px 6px;
+        margin: 0 -6px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 0.12s;
+      }
+      #${TOOLTIP_ID}.scc-interactive .scc-tt-row:hover {
+        background: rgba(37, 99, 235, 0.08);
+      }
       @media (prefers-color-scheme: dark) {
+        #${TOOLTIP_ID}.scc-interactive .scc-tt-row:hover {
+          background: rgba(96, 165, 250, 0.16);
+        }
         #${TOOLTIP_ID} {
           background: rgba(24, 24, 27, 0.94);
           color: #f4f4f5;
@@ -328,17 +377,35 @@
 
   function parseNumber(raw) {
     if (!raw) return NaN;
-    // Normalize whitespace & Swiss apostrophe thousand separators
-    const cleaned = raw.trim().replace(/[\s']/g, "");
+    let cleaned = raw.trim().replace(/[\s']/g, "");
+
+    // Handle East Asian compound units: e.g. "1万2000" -> 12000, "2.5万" -> 25000, "1.2億" -> 120000000
+    const cjkMatch = cleaned.match(/^(\d+(?:\.\d+)?)([万萬億亿])(\d{1,4})?$/);
+    if (cjkMatch) {
+      const major = parseFloat(cjkMatch[1]);
+      const unitMult = cjkMatch[2] === "億" || cjkMatch[2] === "亿" ? 1e8 : 1e4;
+      const tail = cjkMatch[3] ? parseFloat(cjkMatch[3]) : 0;
+      return major * unitMult + tail;
+    }
+
+    // Handle Western scale suffix: k/K (1e3), M/m (1e6), B/b (1e9)
+    let mult = 1;
+    const scaleMatch = cleaned.match(/^(.+?)([kKmMbB])$/);
+    if (scaleMatch) {
+      cleaned = scaleMatch[1];
+      const s = scaleMatch[2].toLowerCase();
+      mult = s === "k" ? 1e3 : s === "m" ? 1e6 : 1e9;
+    }
+
     // European decimal comma (e.g. 25,50 or 1299,50 or 1.299,99)
     if (/^\d+(?:\.\d{3})*,\d{1,2}$/.test(cleaned)) {
-      return parseFloat(cleaned.replace(/\./g, "").replace(",", "."));
+      return parseFloat(cleaned.replace(/\./g, "").replace(",", ".")) * mult;
     }
     // Dot-grouped integer without decimals (e.g. Rp 150.000 or 1.299.000 VND)
     if (/^\d{1,3}(?:\.\d{3})+$/.test(cleaned)) {
-      return parseFloat(cleaned.replace(/\./g, ""));
+      return parseFloat(cleaned.replace(/\./g, "")) * mult;
     }
-    return parseFloat(cleaned.replace(/,/g, ""));
+    return parseFloat(cleaned.replace(/,/g, "")) * mult;
   }
 
   function convert(amount, fromCode, toCode) {
@@ -356,8 +423,11 @@
       const code = g.iso_suf.toUpperCase() === "RMB" ? "CNY" : g.iso_suf.toUpperCase();
       return { code, amount: parseNumber(g.iso_suf_num) };
     }
+    if (g.nl_num && g.nl_unit) {
+      const code = NL_CURRENCY_MAP[g.nl_unit];
+      if (code) return { code, amount: parseNumber(g.nl_num) };
+    }
     if (g.jpy_pre_num) return { code: "JPY", amount: parseNumber(g.jpy_pre_num) };
-    if (g.jpy_suf_num) return { code: "JPY", amount: parseNumber(g.jpy_suf_num) };
     if (g.cny_pre_num) return { code: "CNY", amount: parseNumber(g.cny_pre_num) };
     if (g.yen_num) return { code: ambig.yen, amount: parseNumber(g.yen_num) };
     if (g.hkd_num) return { code: "HKD", amount: parseNumber(g.hkd_num) };
@@ -412,7 +482,11 @@
   }
 
   function hideTooltip() {
-    if (tooltipEl) tooltipEl.style.display = "none";
+    pinnedBySelection = false;
+    if (tooltipEl) {
+      tooltipEl.classList.remove("scc-interactive");
+      tooltipEl.style.display = "none";
+    }
   }
 
   function getTargetCurrencies() {
@@ -421,7 +495,7 @@
     return DEFAULT_TARGETS;
   }
 
-  function showTooltip(clientX, clientY, sourceItem) {
+  function showTooltip(clientX, clientY, sourceItem, interactive = false) {
     const targets = getTargetCurrencies().filter((code) => code !== sourceItem.code);
     const rows = [];
     for (const toCode of targets) {
@@ -435,9 +509,12 @@
     }
 
     const tt = ensureTooltip();
+    tt.classList.toggle("scc-interactive", interactive);
+    const langPref = currentSettings?.language || "auto";
     const srcMeta = CURRENCY_MAP[sourceItem.code];
     const srcFlag = srcMeta?.flag || "";
-    const srcName = currencyName ? currencyName(sourceItem.code, currentSettings?.language) : (srcMeta?.name || sourceItem.code);
+    const srcName = currencyName ? currencyName(sourceItem.code, langPref) : (srcMeta?.name || sourceItem.code);
+    const copyTitle = interactive && t ? t("clickToCopy", langPref) : "";
 
     tt.innerHTML = `
       <div class="scc-tt-head">
@@ -448,16 +525,38 @@
         ${rows
           .map((r) => {
             const meta = CURRENCY_MAP[r.code];
+            const moneyStr = formatMoney(r.converted, r.code);
             return `
-              <div class="scc-tt-row">
+              <div class="scc-tt-row" data-copy="${moneyStr}" title="${copyTitle}">
                 <span class="scc-tt-cur">${meta?.flag || ""} ${r.code}</span>
-                <span class="scc-tt-val">${formatMoney(r.converted, r.code)}</span>
+                <span class="scc-tt-val">${moneyStr}</span>
               </div>
             `;
           })
           .join("")}
       </div>
     `;
+
+    if (interactive) {
+      tt.querySelectorAll(".scc-tt-row").forEach((row) => {
+        row.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        });
+        row.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          try {
+            await navigator.clipboard.writeText(row.dataset.copy);
+            const valEl = row.querySelector(".scc-tt-val");
+            const orig = valEl.textContent;
+            valEl.textContent = t ? t("copied", langPref) : "Copied";
+            setTimeout(() => {
+              if (valEl.isConnected) valEl.textContent = orig;
+            }, 900);
+          } catch {}
+        });
+      });
+    }
 
     tt.style.display = "block";
     const pad = 14;
@@ -474,65 +573,119 @@
     tt.style.top = `${top}px`;
   }
 
-  function extractPriceFromHover(target, clientX, clientY) {
+  function extractPriceFromText(str, cursorPos = -1) {
+    if (!str || !QUICK_PRICE_HINT.test(str)) return null;
     const ambig = detectAmbiguousCurrencies();
-
-    let text = "";
-    let caretOffset = -1;
-    const range = document.caretRangeFromPoint?.(clientX, clientY);
-    if (range?.startContainer?.nodeType === Node.TEXT_NODE) {
-      text = range.startContainer.nodeValue || "";
-      caretOffset = range.startOffset;
+    PRICE_REGEX.lastIndex = 0;
+    const matches = [];
+    for (const m of str.matchAll(PRICE_REGEX)) {
+      const resolved = resolveMatch(m, ambig);
+      if (!resolved || !Number.isFinite(resolved.amount) || resolved.amount <= 0) continue;
+      const start = m.index;
+      const end = start + m[0].length;
+      const dist =
+        cursorPos < 0
+          ? 0
+          : cursorPos >= start && cursorPos <= end
+            ? 0
+            : Math.min(Math.abs(cursorPos - start), Math.abs(cursorPos - end));
+      matches.push({ ...resolved, dist });
     }
+    if (!matches.length) return null;
+    if (cursorPos >= 0 && matches.length > 1) {
+      matches.sort((a, b) => a.dist - b.dist);
+    }
+    return matches[0];
+  }
 
-    const pickClosest = (str, cursorPos = -1) => {
-      if (!str || !QUICK_PRICE_HINT.test(str)) return null;
+  function isPointInRect(x, y, rect, pad = 6) {
+    if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+    return (
+      x >= rect.left - pad &&
+      x <= rect.right + pad &&
+      y >= rect.top - pad &&
+      y <= rect.bottom + pad
+    );
+  }
+
+  function isPointOverTextSlice(textNode, start, end, x, y) {
+    try {
+      const r = document.createRange();
+      r.setStart(textNode, Math.max(0, start));
+      r.setEnd(textNode, Math.min(textNode.nodeValue.length, end));
+      const rects = r.getClientRects();
+      for (const rect of rects) {
+        if (isPointInRect(x, y, rect, 6)) return true;
+      }
+      return isPointInRect(x, y, r.getBoundingClientRect(), 6);
+    } catch {
+      return false;
+    }
+  }
+
+  function extractPriceFromHover(target, clientX, clientY) {
+    const range = document.caretRangeFromPoint?.(clientX, clientY);
+    const textNode = range?.startContainer?.nodeType === Node.TEXT_NODE ? range.startContainer : null;
+    if (!textNode) return null;
+
+    const text = textNode.nodeValue || "";
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+
+    // 1. Direct text-node hit: cursor MUST physically lie on the matched price substring (prevents empty-space false triggers)
+    if (QUICK_PRICE_HINT.test(text)) {
+      const ambig = detectAmbiguousCurrencies();
       PRICE_REGEX.lastIndex = 0;
-      const matches = [];
-      for (const m of str.matchAll(PRICE_REGEX)) {
+      for (const m of text.matchAll(PRICE_REGEX)) {
         const resolved = resolveMatch(m, ambig);
         if (!resolved || !Number.isFinite(resolved.amount) || resolved.amount <= 0) continue;
-        const start = m.index;
-        const end = start + m[0].length;
-        const dist =
-          cursorPos < 0
-            ? 0
-            : cursorPos >= start && cursorPos <= end
-              ? 0
-              : Math.min(Math.abs(cursorPos - start), Math.abs(cursorPos - end));
-        matches.push({ ...resolved, dist });
-      }
-      if (!matches.length) return null;
-      if (cursorPos >= 0 && matches.length > 1) {
-        matches.sort((a, b) => a.dist - b.dist);
-      }
-      return matches[0];
-    };
-
-    let found = pickClosest(text, caretOffset);
-    // 2. Fallback walking up to 3 parent elements (handles split tags like <span>¥</span><span>1,500</span>)
-    // Never cross table-row or section boundaries so sibling cells (e.g. "5 EUR" | "496.08 INR") never merge
-    const STOP_BOUNDARY = new Set(["TR", "TBODY", "THEAD", "TABLE", "UL", "OL", "SECTION", "ARTICLE", "MAIN", "BODY"]);
-    let node = target;
-    for (let depth = 0; !found && node && depth < 3; depth++, node = node.parentElement) {
-      if (shouldSkipElement(node) || STOP_BOUNDARY.has(node.tagName)) break;
-      const containerText = (node.innerText || node.textContent || "").trim();
-      if (containerText.length > 0 && containerText.length <= 120) {
-        found = pickClosest(containerText, -1);
-      } else if (containerText.length > 120) {
-        break;
+        if (isPointOverTextSlice(textNode, m.index, m.index + m[0].length, clientX, clientY)) {
+          return resolved;
+        }
       }
     }
-    return found;
+
+    // 2. Split-tag price fallback (e.g. <span>¥</span><span>3,980</span>):
+    // Only trigger when cursor is physically over a short numeric/currency-symbol text node
+    if (trimmed.length <= 24 && /[\d¥￥$€£₩円฿₫₱₹₽₺]/.test(trimmed)) {
+      if (!isPointOverTextSlice(textNode, 0, text.length, clientX, clientY)) {
+        return null;
+      }
+      const STOP_BOUNDARY = new Set(["TR", "TBODY", "THEAD", "TABLE", "UL", "OL", "SECTION", "ARTICLE", "MAIN", "BODY"]);
+      let node = target;
+      for (let depth = 0; node && depth < 2; depth++, node = node.parentElement) {
+        if (shouldSkipElement(node) || STOP_BOUNDARY.has(node.tagName)) break;
+        const containerText = (node.innerText || node.textContent || "").trim();
+        if (containerText.length > 0 && containerText.length <= 60) {
+          const hit = extractPriceFromText(containerText, -1);
+          if (hit) return hit;
+        } else if (containerText.length > 60) {
+          break;
+        }
+      }
+    }
+
+    return null;
   }
 
   function handleMouseMove(e) {
-    if (!currentSettings?.enabled || !currentRates || detectHostMode() === "ignore") {
+    if (!isContextValid()) {
+      hideTooltip();
+      return;
+    }
+    if (pinnedBySelection) return;
+    if (
+      !currentSettings?.enabled ||
+      currentSettings?.hoverEnabled === false ||
+      !currentRates ||
+      detectHostMode() === "ignore"
+    ) {
       hideTooltip();
       return;
     }
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
+      if (pinnedBySelection) return;
       const el = document.elementFromPoint(e.clientX, e.clientY);
       if (!el || shouldSkipElement(el)) {
         hideTooltip();
@@ -547,30 +700,94 @@
     }, 55);
   }
 
+  // Highlight-to-convert: show tooltip immediately when selecting text containing a price
+  function handleMouseUp(e) {
+    if (!isContextValid()) {
+      hideTooltip();
+      return;
+    }
+    if (tooltipEl && (e.target === tooltipEl || tooltipEl.contains(e.target))) return;
+    if (
+      !currentSettings?.enabled ||
+      currentSettings?.selectionEnabled === false ||
+      !currentRates ||
+      detectHostMode() === "ignore"
+    ) {
+      return;
+    }
+    setTimeout(() => {
+      const sel = window.getSelection();
+      const raw = (sel?.toString() || "").trim();
+      if (!raw || raw.length > 80) {
+        if (pinnedBySelection) hideTooltip();
+        return;
+      }
+      const item = extractPriceFromText(raw, -1);
+      if (item) {
+        let x = e.clientX;
+        let y = e.clientY;
+        try {
+          const rect = sel.getRangeAt(0).getBoundingClientRect();
+          if (rect && (rect.width > 0 || rect.height > 0)) {
+            x = rect.right;
+            y = rect.bottom;
+          }
+        } catch {}
+        pinnedBySelection = true;
+        showTooltip(x, y, item, true);
+      } else if (pinnedBySelection) {
+        hideTooltip();
+      }
+    }, 10);
+  }
+
+  function handleMouseDown(e) {
+    if (!pinnedBySelection) return;
+    if (tooltipEl && (e.target === tooltipEl || tooltipEl.contains(e.target))) return;
+    hideTooltip();
+  }
+
+  function handleKeyDown(e) {
+    if (e.key === "Escape") hideTooltip();
+  }
+
   document.addEventListener("mousemove", handleMouseMove, { passive: true });
+  document.addEventListener("mouseup", handleMouseUp, { passive: true });
+  document.addEventListener("mousedown", handleMouseDown, { passive: true });
+  document.addEventListener("keydown", handleKeyDown, { passive: true });
   document.addEventListener("scroll", hideTooltip, { passive: true });
-  document.addEventListener("mouseleave", hideTooltip);
-
-  // Instant bootstrap from local storage
-  chrome.storage.local.get(["settings", "ratesCache"], (local) => {
-    if (local?.settings) currentSettings = local.settings;
-    if (local?.ratesCache?.rates) currentRates = local.ratesCache.rates;
+  document.addEventListener("mouseleave", () => {
+    if (!pinnedBySelection) hideTooltip();
   });
 
-  // Ensure defaults & refresh stale rates
-  chrome.runtime.sendMessage({ type: "GET_STATE" }, (res) => {
-    if (chrome.runtime.lastError || !res) return;
-    currentSettings = res.settings;
-    currentRates = res.ratesCache?.rates || currentRates;
-  });
+  // Instant bootstrap from sync + local storage
+  try {
+    if (isContextValid()) {
+      chrome.storage.sync.get("settings", (syncRes) => {
+        if (!chrome.runtime.lastError && syncRes?.settings) {
+          currentSettings = syncRes.settings;
+        }
+      });
+      chrome.storage.local.get("ratesCache", (localRes) => {
+        if (!chrome.runtime.lastError && localRes?.ratesCache?.rates) {
+          currentRates = localRes.ratesCache.rates;
+        }
+      });
+
+      chrome.runtime.sendMessage({ type: "GET_STATE" }, (res) => {
+        if (chrome.runtime.lastError || !res) return;
+        currentSettings = res.settings;
+        currentRates = res.ratesCache?.rates || currentRates;
+      });
+    }
+  } catch {}
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local") return;
-    if (changes.settings) {
+    if (area === "sync" && changes.settings) {
       currentSettings = changes.settings.newValue;
       if (!currentSettings?.enabled || detectHostMode() === "ignore") hideTooltip();
     }
-    if (changes.ratesCache) {
+    if (area === "local" && changes.ratesCache) {
       currentRates = changes.ratesCache.newValue?.rates || currentRates;
     }
   });

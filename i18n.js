@@ -14,10 +14,15 @@
       calcTitle: "多币种计算器",
       calcSub: "输入金额或算式（如 780*12），实时一对多换算",
       toggleTitle: "开启或关闭网页悬停识别",
+      hoverSwitch: "悬停显示",
+      selectionSwitch: "划词显示",
       currentSite: "当前网站",
       notWebPage: "非普通网页",
       targetTitle: "悬停转换目标（可多选）",
       selectedCount: "已选 {count} 种",
+      addCurrency: "+ 添加",
+      doneAdding: "完成",
+      dragToReorder: "拖拽可调整排序",
       remove: "移除",
       searchPlaceholder: "搜索货币，如 USD / 欧元 / 日元...",
       siteRuleTitle: "当前网站规则",
@@ -52,6 +57,7 @@
       ratesUpdated: "实时汇率 · {time} 更新",
       refreshRates: "刷新汇率",
       languageLabel: "语言",
+      langAuto: "自动语言",
       contextMenuConvert: "在侧边栏换算 “%s”"
     },
     "zh-TW": {
@@ -59,10 +65,15 @@
       calcTitle: "多幣種計算機",
       calcSub: "輸入金額或算式（如 780*12），即時一對多換算",
       toggleTitle: "開啟或關閉網頁懸停辨識",
+      hoverSwitch: "懸停顯示",
+      selectionSwitch: "劃詞顯示",
       currentSite: "目前網站",
       notWebPage: "非一般網頁",
       targetTitle: "懸停轉換目標（可多選）",
       selectedCount: "已選 {count} 種",
+      addCurrency: "+ 新增",
+      doneAdding: "完成",
+      dragToReorder: "拖曳可調整排序",
       remove: "移除",
       searchPlaceholder: "搜尋貨幣，如 USD / 歐元 / 日圓...",
       siteRuleTitle: "目前網站規則",
@@ -97,6 +108,7 @@
       ratesUpdated: "即時匯率 · {time} 更新",
       refreshRates: "更新匯率",
       languageLabel: "語言",
+      langAuto: "自動語言",
       contextMenuConvert: "在側邊欄換算「%s」"
     },
     en: {
@@ -104,10 +116,15 @@
       calcTitle: "Multi-Currency Calculator",
       calcSub: "Enter an amount or expression (e.g. 780*12) for 1-to-N conversion",
       toggleTitle: "Enable or disable hover conversion",
+      hoverSwitch: "Hover",
+      selectionSwitch: "Select text",
       currentSite: "Current site",
       notWebPage: "Not a regular webpage",
       targetTitle: "Hover Targets (Multi-select)",
       selectedCount: "{count} selected",
+      addCurrency: "+ Add",
+      doneAdding: "Done",
+      dragToReorder: "Drag to reorder",
       remove: "Remove",
       searchPlaceholder: "Search currencies, e.g. USD / EUR / JPY...",
       siteRuleTitle: "Current Site Rule",
@@ -142,6 +159,7 @@
       ratesUpdated: "Live rates · {time}",
       refreshRates: "Refresh",
       languageLabel: "Lang",
+      langAuto: "Auto Lang",
       contextMenuConvert: "Convert \"%s\" in Side Panel"
     },
     ja: {
@@ -149,10 +167,15 @@
       calcTitle: "マルチ通貨電卓",
       calcSub: "金額や計算式（例: 780*12）を入力して複数通貨に同時換算",
       toggleTitle: "ホバー換算のオン／オフ",
+      hoverSwitch: "ホバー表示",
+      selectionSwitch: "選択表示",
       currentSite: "現在のサイト",
       notWebPage: "通常のウェブページではありません",
       targetTitle: "ホバー換算先（複数選択可）",
       selectedCount: "{count} 件選択中",
+      addCurrency: "+ 追加",
+      doneAdding: "完了",
+      dragToReorder: "ドラッグで並び替え",
       remove: "削除",
       searchPlaceholder: "通貨を検索（例: USD / ユーロ / 円）...",
       siteRuleTitle: "現在のサイト設定",
@@ -187,6 +210,7 @@
       ratesUpdated: "最新レート · {time} 更新",
       refreshRates: "レート更新",
       languageLabel: "言語",
+      langAuto: "言語: 自動",
       contextMenuConvert: "サイドパネルで「%s」を換算"
     }
   };
@@ -233,8 +257,14 @@
   };
 
   function detectBrowserLang() {
+    let uiLang = "";
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.id && chrome.i18n?.getUILanguage) {
+        uiLang = chrome.i18n.getUILanguage();
+      }
+    } catch {}
     const raw = (
-      (typeof chrome !== "undefined" && chrome.i18n?.getUILanguage?.()) ||
+      uiLang ||
       (typeof navigator !== "undefined" && (navigator.language || navigator.languages?.[0])) ||
       "en"
     ).toLowerCase();
