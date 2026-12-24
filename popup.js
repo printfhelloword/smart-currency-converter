@@ -1,5 +1,6 @@
 const { CURRENCIES, CURRENCY_MAP, DEFAULT_TARGETS, formatMoney } = globalThis.SCC_DATA;
 const { SUPPORTED_LANGS, resolveLang, t, currencyName } = globalThis.SCC_I18N;
+const { evalSafeExpression, formatRateTime, saveSettingsSafe } = globalThis.SCC_SHARED;
 
 const versionBadge = document.getElementById("versionBadge");
 const hostLabel = document.getElementById("hostLabel");
@@ -55,56 +56,8 @@ function cName(code) {
   return currencyName(code, getLangPref());
 }
 
-function evalSafeExpression(input) {
-  const cleaned = String(input || "").replace(/,/g, "").replace(/\s+/g, "");
-  if (!cleaned || !/^[0-9+\-*/().]+$/.test(cleaned)) return NaN;
-  const tokens = cleaned.match(/\d+(?:\.\d+)?|[+\-*/()]/g);
-  if (!tokens) return NaN;
-  let pos = 0;
-
-  function parseExpr() {
-    let val = parseTerm();
-    while (tokens[pos] === "+" || tokens[pos] === "-") {
-      const op = tokens[pos++];
-      const rhs = parseTerm();
-      val = op === "+" ? val + rhs : val - rhs;
-    }
-    return val;
-  }
-
-  function parseTerm() {
-    let val = parseFactor();
-    while (tokens[pos] === "*" || tokens[pos] === "/") {
-      const op = tokens[pos++];
-      const rhs = parseFactor();
-      val = op === "*" ? val * rhs : val / rhs;
-    }
-    return val;
-  }
-
-  function parseFactor() {
-    if (tokens[pos] === "+") { pos++; return parseFactor(); }
-    if (tokens[pos] === "-") { pos++; return -parseFactor(); }
-    if (tokens[pos] === "(") {
-      pos++;
-      const val = parseExpr();
-      if (tokens[pos] === ")") pos++;
-      return val;
-    }
-    const num = parseFloat(tokens[pos++]);
-    return Number.isFinite(num) ? num : NaN;
-  }
-
-  const result = parseExpr();
-  return pos === tokens.length && Number.isFinite(result) ? result : NaN;
-}
-
 function formatTime(ts, source) {
-  if (!ts || source === "fallback") return tr("ratesFallback");
-  const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return tr("ratesUpdated", { time: `${hh}:${mm}` });
+  return formatRateTime(ts, source, tr);
 }
 
 function getTargets() {
@@ -115,7 +68,7 @@ function getTargets() {
 async function saveSettings(patch) {
   const next = { ...state.settings, ...patch };
   state.settings = next;
-  await chrome.storage.sync.set({ settings: next });
+  await saveSettingsSafe(next);
 }
 
 function syncTriggerCardState() {
@@ -146,9 +99,9 @@ function populateDynamicSelects() {
   defaultKrone.innerHTML = KRONE_CODES.map((c) => `<option value="${c}">${c} ${cName(c)}</option>`).join("");
   defaultKrone.value = sym.krone || "SEK";
 
-  const prevCalcFrom = calcFrom.value || "JPY";
+  const prevCalcFrom = calcFrom.value || savedBaseCurrency || "JPY";
   calcFrom.innerHTML = CURRENCIES.map((c) => `<option value="${c.code}">${c.flag} ${c.code}</option>`).join("");
-  calcFrom.value = prevCalcFrom;
+  calcFrom.value = CURRENCY_MAP[prevCalcFrom] ? prevCalcFrom : "JPY";
 
   langSelect.innerHTML = SUPPORTED_LANGS.map((l) => {
     const label = l.code === "auto" ? tr("langAuto") : l.label;
@@ -169,9 +122,7 @@ function applyI18n() {
     el.placeholder = tr(el.dataset.i18nPlaceholder);
   });
 
-  if (!activeHostname) {
-    hostLabel.textContent = tr("notWebPage");
-  }
+  hostLabel.textContent = activeHostname || tr("notWebPage");
   const isCalcHidden = inlineCalcBody.classList.contains("hidden");
   toggleCalcText.textContent = isCalcHidden ? tr("expandCalc") : tr("collapseCalc");
   updatePickerButtonText();
@@ -191,13 +142,17 @@ function renderTargets() {
   targetCount.textContent = tr("selectedCount", { count: targets.length });
   selectedChips.title = tr("dragToReorder");
 
+  const canRemove = targets.length > 1;
   selectedChips.innerHTML = targets
     .map((code) => {
       const m = CURRENCY_MAP[code];
+      const removeBtn = canRemove
+        ? `<button type="button" data-remove="${code}" title="${tr("remove")}">×</button>`
+        : "";
       return `
         <span class="chip-selected" draggable="true" data-code="${code}" title="${tr("dragToReorder")}">
           ${m?.flag || ""} ${code}
-          <button type="button" data-remove="${code}" title="${tr("remove")}">×</button>
+          ${removeBtn}
         </span>
       `;
     })
@@ -348,7 +303,7 @@ function renderInlineCalc() {
       if (!fromR || !toR) return "";
       const converted = (val / fromR) * toR;
       const m = CURRENCY_MAP[to];
-      const text = formatMoney(converted, to);
+      const text = formatMoney(converted, to, { keepDecimals: true });
       return `
         <div class="calc-row-item" data-copy="${text}" title="${tr("clickToCopy")}">
           <span>${m?.flag || ""} ${to} <span class="muted">${cName(to)}</span></span>
@@ -363,9 +318,11 @@ function renderInlineCalc() {
       try {
         await navigator.clipboard.writeText(row.dataset.copy);
         const valEl = row.querySelector(".calc-row-val");
-        const orig = valEl.textContent;
         valEl.textContent = tr("copied");
-        setTimeout(() => (valEl.textContent = orig), 900);
+        clearTimeout(row._copyTimer);
+        row._copyTimer = setTimeout(() => {
+          if (valEl.isConnected) valEl.textContent = row.dataset.copy;
+        }, 900);
       } catch {}
     });
   });
@@ -379,11 +336,35 @@ function refreshPageInfo() {
   });
 }
 
+let savedBaseCurrency = "JPY";
+
+function closeOtherDrawers(keep) {
+  if (keep !== "picker" && !pickerDrawer.classList.contains("hidden")) {
+    pickerDrawer.classList.add("hidden");
+    updatePickerButtonText();
+  }
+  if (keep !== "symbol" && !symbolPrefsBody.classList.contains("hidden")) {
+    symbolPrefsBody.classList.add("hidden");
+    symbolChevron.textContent = "▾";
+  }
+  if (keep !== "calc" && !inlineCalcBody.classList.contains("hidden")) {
+    inlineCalcBody.classList.add("hidden");
+    toggleCalcText.textContent = tr("expandCalc");
+  }
+}
+
 async function init() {
   versionBadge.textContent = `v${chrome.runtime.getManifest().version}`;
   langSelect.innerHTML = SUPPORTED_LANGS.map((l) => `<option value="${l.code}">${l.label}</option>`).join("");
 
-  state = await chrome.runtime.sendMessage({ type: "GET_STATE" });
+  const [res, localPref] = await Promise.all([
+    chrome.runtime.sendMessage({ type: "GET_STATE" }),
+    chrome.storage.local.get("lastCalcBase")
+  ]);
+  state = res;
+  if (localPref?.lastCalcBase && CURRENCY_MAP[localPref.lastCalcBase]) {
+    savedBaseCurrency = localPref.lastCalcBase;
+  }
   enabledToggle.checked = state.settings.enabled !== false;
   hoverToggle.checked = state.settings.hoverEnabled !== false;
   selectionToggle.checked = state.settings.selectionEnabled !== false;
@@ -394,7 +375,6 @@ async function init() {
   activeTab = tab;
   if (tab?.url && /^https?:/i.test(tab.url)) {
     activeHostname = new URL(tab.url).hostname.toLowerCase();
-    hostLabel.textContent = activeHostname;
   } else {
     siteCurrencySelect.disabled = true;
     ignoreSiteBtn.disabled = true;
@@ -428,6 +408,8 @@ hoverToggle.addEventListener("change", () => saveSettings({ hoverEnabled: hoverT
 selectionToggle.addEventListener("change", () => saveSettings({ selectionEnabled: selectionToggle.checked }));
 
 togglePickerBtn.addEventListener("click", () => {
+  const willOpen = pickerDrawer.classList.contains("hidden");
+  if (willOpen) closeOtherDrawers("picker");
   const isHidden = pickerDrawer.classList.toggle("hidden");
   updatePickerButtonText();
   if (!isHidden) {
@@ -445,6 +427,8 @@ langSelect.addEventListener("change", async () => {
 });
 
 toggleSymbolPrefs.addEventListener("click", () => {
+  const willOpen = symbolPrefsBody.classList.contains("hidden");
+  if (willOpen) closeOtherDrawers("symbol");
   const isHidden = symbolPrefsBody.classList.toggle("hidden");
   symbolChevron.textContent = isHidden ? "▾" : "▴";
 });
@@ -473,6 +457,8 @@ ignoreSiteBtn.addEventListener("click", async () => {
 });
 
 toggleInlineCalc.addEventListener("click", () => {
+  const willOpen = inlineCalcBody.classList.contains("hidden");
+  if (willOpen) closeOtherDrawers("calc");
   const isHidden = inlineCalcBody.classList.toggle("hidden");
   toggleCalcText.textContent = isHidden ? tr("expandCalc") : tr("collapseCalc");
   if (!isHidden) {
@@ -488,17 +474,45 @@ openSidePanelBtn.addEventListener("click", async () => {
   }
 });
 
-calcFrom.addEventListener("change", renderInlineCalc);
+calcFrom.addEventListener("change", () => {
+  savedBaseCurrency = calcFrom.value;
+  chrome.storage.local.set({ lastCalcBase: savedBaseCurrency }).catch(() => {});
+  renderInlineCalc();
+});
 calcExpr.addEventListener("input", renderInlineCalc);
 
 refreshBtn.addEventListener("click", async () => {
   refreshBtn.disabled = true;
   rateStatus.textContent = tr("ratesRefreshing");
-  const res = await chrome.runtime.sendMessage({ type: "REFRESH_RATES" });
-  state.ratesCache = res.ratesCache;
-  rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
-  renderInlineCalc();
-  refreshBtn.disabled = false;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "REFRESH_RATES" });
+    if (res?.ratesCache) state.ratesCache = res.ratesCache;
+  } catch (err) {
+    console.warn("[SCC] Failed to refresh rates:", err);
+  } finally {
+    rateStatus.textContent = formatTime(state?.ratesCache?.updatedAt, state?.ratesCache?.source);
+    renderInlineCalc();
+    refreshBtn.disabled = false;
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (!state) return;
+  const settingsChange =
+    area === "sync" ? changes.settings : area === "local" ? changes.settingsFallback : null;
+  if (settingsChange?.newValue) {
+    state.settings = settingsChange.newValue;
+    enabledToggle.checked = state.settings.enabled !== false;
+    hoverToggle.checked = state.settings.hoverEnabled !== false;
+    selectionToggle.checked = state.settings.selectionEnabled !== false;
+    syncTriggerCardState();
+    applyI18n();
+  }
+  if (area === "local" && changes.ratesCache?.newValue) {
+    state.ratesCache = changes.ratesCache.newValue;
+    rateStatus.textContent = formatTime(state.ratesCache?.updatedAt, state.ratesCache?.source);
+    renderInlineCalc();
+  }
 });
 
 init();

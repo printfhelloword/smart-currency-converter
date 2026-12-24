@@ -35,24 +35,16 @@
   const CURRENCY_MAP = Object.fromEntries(CURRENCIES.map((c) => [c.code, c]));
   const FALLBACK_RATES = Object.fromEntries(CURRENCIES.map((c) => [c.code, c.fallbackRate]));
 
-  function formatMoney(value, code) {
+  function formatMoney(value, code, opts = {}) {
     const meta = CURRENCY_MAP[code];
-    const decimals = meta?.zeroDecimal || Math.abs(value) >= 10000 ? 0 : 2;
+    const abs = Math.abs(value);
+    const decimals = meta?.zeroDecimal || (!opts.keepDecimals && abs >= 10000) ? 0 : 2;
     const symbol = meta?.symbol ?? `${code} `;
-    const num = value.toLocaleString("en-US", {
+    const num = abs.toLocaleString("en-US", {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals
     });
-    return `${symbol}${num}`;
-  }
-
-  function formatNumberOnly(value, code) {
-    const meta = CURRENCY_MAP[code];
-    const decimals = meta?.zeroDecimal || Math.abs(value) >= 10000 ? 0 : 2;
-    return value.toLocaleString("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals
-    });
+    return `${value < 0 ? "-" : ""}${symbol}${num}`;
   }
 
   globalThis.SCC_DATA = {
@@ -60,7 +52,6 @@
     CURRENCY_MAP,
     FALLBACK_RATES,
     DEFAULT_TARGETS: ["CNY", "USD", "EUR"],
-    formatMoney,
-    formatNumberOnly
+    formatMoney
   };
 })();
